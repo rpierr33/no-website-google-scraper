@@ -7,67 +7,72 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-enum JobStatus {
-  PENDING
+enum SearchStatus {
   RUNNING
   COMPLETED
   FAILED
-  CANCELLED
 }
 
-model Job {
-  id            String    @id @default(uuid())
+enum CompanyStatus {
+  NEW
+  CONTACTED
+  WORKING
+  COMPLETED
+  NOT_INTERESTED
+}
+
+model SearchJob {
+  id            String       @id @default(uuid())
   query         String
-  industry      String?
-  status        JobStatus @default(PENDING)
-  totalUrls     Int       @default(0)
-  processedUrls Int       @default(0)
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  location      String
+  status        SearchStatus @default(RUNNING)
+  totalResults  Int          @default(0)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
   completedAt   DateTime?
   error         String?
-  mode          String?
-  socialPlatform String?
-  leads         Lead[]
-  traceLogs     TraceLog[]
+  companies     Company[]
 
   @@index([status])
   @@index([createdAt])
 }
 
-model Lead {
-  id          String   @id @default(uuid())
-  name        String
-  role        String?
-  email       String?
-  phone       String?
-  linkedin    String?
-  company     String
-  sourceUrl   String
-  score       Int?
-  scoreReason String?
-  location    String?
-  jobId       String
-  job         Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
-  createdAt   DateTime @default(now())
+model Company {
+  id              String        @id @default(uuid())
+  name            String
+  phone           String?
+  address         String?
+  city            String?
+  state           String?
+  zipCode         String?
+  category        String?
+  googleMapsUrl   String?
+  rating          Float?
+  reviewCount     Int?
+  placeId         String?       @unique
+  status          CompanyStatus @default(NEW)
+  notes           String?
+  statusChangedAt DateTime      @default(now())
+  searchJobId     String
+  searchJob       SearchJob     @relation(fields: [searchJobId], references: [id], onDelete: Cascade)
+  statusHistory   StatusChange[]
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
 
-  @@index([jobId])
-  @@index([email])
-  @@index([company])
+  @@index([searchJobId])
+  @@index([status])
+  @@index([name])
+  @@index([city, state])
 }
 
-model TraceLog {
-  id               String   @id @default(uuid())
-  jobId            String
-  job              Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
-  sourceUrl        String
-  timestamp        DateTime @default(now())
-  extractionMethod String
-  robotsRespected  Boolean  @default(true)
-  statusCode       Int?
-  blocked          Boolean  @default(false)
-  error            String?
+model StatusChange {
+  id         String        @id @default(uuid())
+  companyId  String
+  company    Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  fromStatus CompanyStatus
+  toStatus   CompanyStatus
+  note       String?
+  createdAt  DateTime      @default(now())
 
-  @@index([jobId])
-  @@index([sourceUrl])
+  @@index([companyId])
 }

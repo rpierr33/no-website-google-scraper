@@ -13,9 +13,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "LeadGen AI — Discover High-Quality Leads Instantly",
+  title: "NoSiteScraper — Find Businesses Without Websites",
   description:
-    "AI-powered lead generation engine. Enter a niche, industry, or service and instantly discover enriched business contacts from the web.",
+    "Find local businesses on Google that don't have a website. Track your outreach progress and close more web design deals.",
 };
 
 export default function RootLayout({
