@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { SearchForm } from "@/components/dashboard/SearchForm";
 import { CompanyTable } from "@/components/dashboard/CompanyTable";
+import { KanbanBoard } from "@/components/dashboard/KanbanBoard";
 import { StatsBar } from "@/components/dashboard/StatsBar";
 import { JobHistory } from "@/components/dashboard/JobHistory";
 import type { CompanyStatus } from "@/components/dashboard/StatusBadge";
@@ -11,12 +12,15 @@ import {
   Download,
   Loader2,
   Trash2,
+  LayoutGrid,
+  Table2,
 } from "lucide-react";
 
 interface Company {
   id: string;
   name: string;
   phone: string | null;
+  email: string | null;
   address: string | null;
   city: string | null;
   state: string | null;
@@ -25,8 +29,10 @@ interface Company {
   googleMapsUrl: string | null;
   rating: number | null;
   reviewCount: number | null;
+  websiteStatus: string | null;
   status: CompanyStatus;
   notes: string | null;
+  enrichedAt: string | null;
   createdAt: string;
 }
 
@@ -47,6 +53,10 @@ export default function Home() {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState("ALL");
+  const [viewMode, setViewMode] = useState<"table" | "kanban">("table");
+  const [duplicatesSkipped, setDuplicatesSkipped] = useState(0);
+  const [enrichingIds, setEnrichingIds] = useState<Set<string>>(new Set());
+  const [verifyingIds, setVerifyingIds] = useState<Set<string>>(new Set());
 
   const fetchJobs = useCallback(async () => {
     try {
@@ -76,16 +86,28 @@ export default function Home() {
   const handleSearch = async (
     businessType: string,
     location: string,
-    limit: number
+    limit: number,
+    bulk?: { businessTypes: string[]; locations: string[] }
   ) => {
     setIsLoading(true);
     setError(null);
+    setDuplicatesSkipped(0);
 
     try {
+      const body: Record<string, unknown> = { limit };
+
+      if (bulk) {
+        body.businessTypes = bulk.businessTypes;
+        body.locations = bulk.locations;
+      } else {
+        body.businessType = businessType;
+        body.location = location;
+      }
+
       const res = await fetch("/api/search", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ businessType, location, limit }),
+        body: JSON.stringify(body),
       });
 
       const data = await res.json();
@@ -96,6 +118,7 @@ export default function Home() {
 
       setActiveJobId(data.jobId);
       setCompanies(data.companies || []);
+      setDuplicatesSkipped(data.duplicatesSkipped || 0);
       fetchJobs();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");
@@ -129,6 +152,52 @@ export default function Home() {
       }
     } catch {
       // silent
+    }
+  };
+
+  const handleEnrich = async (id: string) => {
+    setEnrichingIds((prev) => new Set(prev).add(id));
+    try {
+      const res = await fetch(`/api/companies/${id}/enrich`, {
+        method: "POST",
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setCompanies((prev) =>
+          prev.map((c) => (c.id === id ? { ...c, ...data.company } : c))
+        );
+      }
+    } catch {
+      // silent
+    } finally {
+      setEnrichingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+    }
+  };
+
+  const handleVerify = async (id: string) => {
+    setVerifyingIds((prev) => new Set(prev).add(id));
+    try {
+      const res = await fetch(`/api/companies/${id}/verify`, {
+        method: "POST",
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setCompanies((prev) =>
+          prev.map((c) => (c.id === id ? { ...c, ...data.company } : c))
+        );
+      }
+    } catch {
+      // silent
+    } finally {
+      setVerifyingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
     }
   };
 
@@ -202,6 +271,34 @@ export default function Home() {
           </div>
 
           <div className="flex items-center gap-3">
+            {/* View toggle */}
+            {companies.length > 0 && (
+              <div className="flex items-center bg-white/[0.03] border border-white/[0.08] rounded-lg p-0.5">
+                <button
+                  onClick={() => setViewMode("table")}
+                  className={`p-1.5 rounded-md transition-all ${
+                    viewMode === "table"
+                      ? "bg-white/10 text-white"
+                      : "text-white/30 hover:text-white/50"
+                  }`}
+                  title="Table View"
+                >
+                  <Table2 className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  onClick={() => setViewMode("kanban")}
+                  className={`p-1.5 rounded-md transition-all ${
+                    viewMode === "kanban"
+                      ? "bg-white/10 text-white"
+                      : "text-white/30 hover:text-white/50"
+                  }`}
+                  title="Pipeline View"
+                >
+                  <LayoutGrid className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
+
             {companies.length > 0 && (
               <>
                 <button
@@ -247,7 +344,8 @@ export default function Home() {
                   Searching Google for businesses without websites...
                 </p>
                 <p className="text-xs text-white/30 mt-0.5">
-                  Checking Google Maps and directory listings
+                  Checking Google Maps and directory listings. Skipping
+                  duplicates.
                 </p>
               </div>
             </div>
@@ -261,6 +359,14 @@ export default function Home() {
           </div>
         )}
 
+        {/* Duplicates skipped notice */}
+        {duplicatesSkipped > 0 && !isLoading && (
+          <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 px-5 py-3 text-amber-400 text-xs animate-slide-up">
+            {duplicatesSkipped} duplicate{duplicatesSkipped > 1 ? "s" : ""}{" "}
+            skipped (already in your database from previous searches).
+          </div>
+        )}
+
         {/* Stats */}
         <StatsBar
           total={companies.length}
@@ -270,14 +376,27 @@ export default function Home() {
           completedCount={completedCount}
         />
 
-        {/* Company table */}
-        <CompanyTable
-          companies={companies}
-          onUpdateStatus={handleUpdateStatus}
-          onDelete={handleDeleteCompany}
-          statusFilter={statusFilter}
-          onStatusFilterChange={setStatusFilter}
-        />
+        {/* View: Table or Kanban */}
+        {viewMode === "table" ? (
+          <CompanyTable
+            companies={companies}
+            onUpdateStatus={handleUpdateStatus}
+            onDelete={handleDeleteCompany}
+            onEnrich={handleEnrich}
+            onVerify={handleVerify}
+            enrichingIds={enrichingIds}
+            verifyingIds={verifyingIds}
+            statusFilter={statusFilter}
+            onStatusFilterChange={setStatusFilter}
+          />
+        ) : (
+          <KanbanBoard
+            companies={companies}
+            onUpdateStatus={handleUpdateStatus}
+            onEnrich={handleEnrich}
+            enrichingIds={enrichingIds}
+          />
+        )}
 
         {/* Export reminder */}
         {companies.length > 0 && (

@@ -20,6 +20,7 @@ export async function GET(req: NextRequest) {
     const csvData = companies.map((c) => ({
       Name: c.name,
       Phone: c.phone || "",
+      Email: c.email || "",
       Address: c.address || "",
       City: c.city || "",
       State: c.state || "",
@@ -27,6 +28,7 @@ export async function GET(req: NextRequest) {
       Category: c.category || "",
       Rating: c.rating ?? "",
       Reviews: c.reviewCount ?? "",
+      "Website Status": c.websiteStatus || "unchecked",
       Status: c.status,
       Notes: c.notes || "",
       "Google Maps": c.googleMapsUrl || "",

@@ -12,6 +12,7 @@ export interface CompanyFromGoogle {
   rating?: number;
   reviewCount?: number;
   placeId?: string;
+  website?: string;
   hasWebsite: boolean;
 }
 
@@ -47,46 +48,58 @@ export async function findCompaniesWithoutWebsites(
   const companies: CompanyFromGoogle[] = [];
   const seen = new Set<string>();
 
-  // Strategy 1: Serper Places API (Google Maps data) — best source for local businesses
-  const placesQuery = `${businessType} in ${location}`;
-  try {
-    const places = await searchGooglePlaces(placesQuery);
+  // Strategy 1: Serper Places API (Google Maps data) — best source
+  // Run multiple query variations to get more results
+  const placesQueries = [
+    `${businessType} in ${location}`,
+    `${businessType} near ${location}`,
+    `local ${businessType} ${location}`,
+  ];
 
-    for (const place of places) {
-      if (companies.length >= limit) break;
-      const key = place.title.toLowerCase().trim();
-      if (seen.has(key)) continue;
-      seen.add(key);
+  for (const placesQuery of placesQueries) {
+    if (companies.length >= limit) break;
 
-      // Only include companies WITHOUT a website
-      if (place.website) continue;
+    try {
+      const places = await searchGooglePlaces(placesQuery);
 
-      const parsed = parseAddress(place.address);
-      companies.push({
-        name: place.title,
-        phone: place.phone,
-        address: place.address,
-        city: parsed.city,
-        state: parsed.state,
-        zipCode: parsed.zipCode,
-        category: place.category,
-        googleMapsUrl: buildGoogleMapsUrl(place.title, place.address),
-        rating: place.rating,
-        reviewCount: place.ratingCount,
-        placeId: place.cid,
-        hasWebsite: false,
-      });
+      for (const place of places) {
+        if (companies.length >= limit) break;
+        const key = place.title.toLowerCase().trim();
+        if (seen.has(key)) continue;
+        seen.add(key);
+
+        // Only include companies WITHOUT a website
+        if (place.website) continue;
+
+        const parsed = parseAddress(place.address);
+        companies.push({
+          name: place.title,
+          phone: place.phone,
+          address: place.address,
+          city: parsed.city,
+          state: parsed.state,
+          zipCode: parsed.zipCode,
+          category: place.category,
+          googleMapsUrl: buildGoogleMapsUrl(place.title, place.address),
+          rating: place.rating,
+          reviewCount: place.ratingCount,
+          placeId: place.cid,
+          hasWebsite: false,
+        });
+      }
+    } catch (err) {
+      console.error("Places search failed:", err);
     }
-  } catch (err) {
-    console.error("Places search failed:", err);
   }
 
-  // Strategy 2: Regular Google search for directory-listed businesses without their own sites
+  // Strategy 2: Regular Google search for directory-listed businesses
   if (companies.length < limit) {
     const queries = [
-      `"${businessType}" "${location}" -site:*.com -site:*.net -site:*.org phone address`,
-      `${businessType} near ${location} google maps no website`,
-      `${businessType} ${location} site:yellowpages.com OR site:yelp.com`,
+      `"${businessType}" "${location}" phone address`,
+      `${businessType} ${location} site:yellowpages.com`,
+      `${businessType} ${location} site:yelp.com`,
+      `${businessType} ${location} site:bbb.org`,
+      `${businessType} ${location} site:manta.com`,
     ];
 
     for (const query of queries) {
@@ -124,10 +137,9 @@ function extractCompanyFromListing(
   snippet: string,
   location: string
 ): (Partial<CompanyFromGoogle> & { name: string }) | null {
-  // Clean title — remove directory suffixes
   const cleanTitle = title
     .replace(
-      /\s*[-|]\s*(Yelp|Yellow ?Pages|BBB|MapQuest|Manta|Angi|Thumbtack).*$/i,
+      /\s*[-|]\s*(Yelp|Yellow ?Pages|BBB|MapQuest|Manta|Angi|Thumbtack|Better Business Bureau).*$/i,
       ""
     )
     .replace(/\s*\(.*?\)\s*$/, "")
@@ -135,13 +147,11 @@ function extractCompanyFromListing(
 
   if (!cleanTitle || cleanTitle.length < 3) return null;
 
-  // Extract phone from snippet
   const phoneMatch = snippet.match(
     /(?:\+?1[-.\s]?)?\(?([0-9]{3})\)?[-.\s]?([0-9]{3})[-.\s]?([0-9]{4})/
   );
   const phone = phoneMatch ? phoneMatch[0] : undefined;
 
-  // Extract address fragments
   const addressMatch = snippet.match(
     /(\d+\s+[\w\s]+(?:St|Ave|Blvd|Rd|Dr|Ln|Way|Ct|Pl|Pkwy|Hwy)\.?(?:\s*#?\s*\d+)?)/i
   );
@@ -153,3 +163,5 @@ function extractCompanyFromListing(
     city: location.split(",")[0]?.trim(),
   };
 }
+
+export { enrichCompanyFromGoogle } from "./serper";
